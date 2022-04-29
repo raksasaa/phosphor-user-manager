@@ -295,7 +295,7 @@ void UserMgr::throwForInvalidGroups(const std::vector<std::string>& groupNames)
 
 void UserMgr::createUser(std::string userName,
                          std::vector<std::string> groupNames, std::string priv,
-                         bool enabled)
+                         bool enabled, int32_t maxDays)
 {
     throwForInvalidPrivilege(priv);
     throwForInvalidGroups(groupNames);
@@ -320,10 +320,22 @@ void UserMgr::createUser(std::string userName,
     }
     try
     {
-        executeCmd("/usr/sbin/useradd", userName.c_str(), "-G", groups.c_str(),
-                   "-m", "-N", "-s",
-                   (sshRequested ? "/bin/sh" : "/bin/nologin"), "-e",
-                   (enabled ? "" : "1970-01-02"));
+        if (maxDays <= 0 || maxDays > 99999)
+        {
+            maxDays = 99999;
+            executeCmd("/usr/sbin/useradd", userName.c_str(), "-G",
+                       groups.c_str(), "-m", "-N", "-s",
+                       (sshRequested ? "/bin/sh" : "/bin/nologin"), "-e",
+                       (enabled ? "" : "1970-01-02"));
+        }
+        else
+        {
+            std::string maxDaysArg = "PASS_MAX_DAYS=" + std::to_string(maxDays);
+            executeCmd("/usr/sbin/useradd", userName.c_str(), "-G",
+                       groups.c_str(), "-m", "-N", "-s",
+                       (sshRequested ? "/bin/sh" : "/bin/nologin"), "-e",
+                       (enabled ? "" : "1970-01-02"), "-K", maxDaysArg.c_str());
+        }
     }
     catch (const InternalFailure& e)
     {
@@ -335,8 +347,9 @@ void UserMgr::createUser(std::string userName,
     std::string userObj = std::string(usersObjPath) + "/" + userName;
     std::sort(groupNames.begin(), groupNames.end());
     usersList.emplace(
-        userName, std::move(std::make_unique<phosphor::user::Users>(
-                      bus, userObj.c_str(), groupNames, priv, enabled, *this)));
+        userName,
+        std::move(std::make_unique<phosphor::user::Users>(
+            bus, userObj.c_str(), groupNames, priv, enabled, maxDays, *this)));
 
     log<level::INFO>("User created successfully",
                      entry("USER_NAME=%s", userName.c_str()));
@@ -390,16 +403,17 @@ void UserMgr::renameUser(std::string userName, std::string newUserName)
     std::string priv = user.get()->userPrivilege();
     std::vector<std::string> groupNames = user.get()->userGroups();
     bool enabled = user.get()->userEnabled();
+    int32_t maxDays = user.get()->passwordExpirationDays();
     std::string newUserObj = std::string(usersObjPath) + "/" + newUserName;
     // Special group 'ipmi' needs a way to identify user renamed, in order to
     // update encrypted password. It can't rely only on InterfacesRemoved &
     // InterfacesAdded. So first send out userRenamed signal.
     this->userRenamed(userName, newUserName);
     usersList.erase(userName);
-    usersList.emplace(
-        newUserName,
-        std::move(std::make_unique<phosphor::user::Users>(
-            bus, newUserObj.c_str(), groupNames, priv, enabled, *this)));
+    usersList.emplace(newUserName,
+                      std::move(std::make_unique<phosphor::user::Users>(
+                          bus, newUserObj.c_str(), groupNames, priv, enabled,
+                          maxDays, *this)));
     return;
 }
 
@@ -662,6 +676,51 @@ void UserMgr::userEnable(const std::string& userName, bool enabled)
                      entry("USER_NAME=%s", userName.c_str()),
                      entry("ENABLED=%d", enabled));
     return;
+}
+
+void UserMgr::setPasswordExpirationDays(const std::string& userName,
+                                        int32_t maxDays)
+{
+    // All user management lock has to be based on /etc/shadow
+    // TODO phosphor-user-manager#10 phosphor::user::shadow::Lock lock{};
+    throwForUserDoesNotExist(userName);
+    try
+    {
+        executeCmd("/usr/bin/chage", userName.c_str(), "-M",
+                   ((maxDays >= 99999) || (maxDays <= 0)
+                        ? "99999"
+                        : std::to_string(maxDays).c_str()));
+    }
+    catch (const InternalFailure& e)
+    {
+        log<level::ERR>("Unable to modify max days of user passwordExpired ");
+        elog<InternalFailure>();
+    }
+
+    log<level::INFO>("max days of user passwordExpired updated successfully",
+                     entry("USER_NAME=%s", userName.c_str()),
+                     entry("MAXDAYS=%d", maxDays));
+    return;
+}
+
+int32_t UserMgr::getPasswordExpirationDays(const std::string& userName)
+{
+    // All user management lock has to be based on /etc/shadow
+    // TODO phosphor-user-manager#10 phosphor::user::shadow::Lock lock{};
+    std::array<char, 4096> buffer{};
+    struct spwd spwd;
+    struct spwd* resultPtr = nullptr;
+    int32_t defaultDays = 99999;
+    int status = getspnam_r(userName.c_str(), &spwd, buffer.data(),
+                            buffer.max_size(), &resultPtr);
+    if (!status && (&spwd == resultPtr))
+    {
+        if (resultPtr->sp_max > 0)
+        {
+            defaultDays = static_cast<int32_t>(resultPtr->sp_max);
+        }
+    }
+    return defaultDays; // assume user is disabled for any error.
 }
 
 /**
@@ -997,6 +1056,7 @@ UserInfoMap UserMgr::getUserInfo(std::string userName)
     if (isUserExist(userName) == true)
     {
         const auto& user = usersList[userName];
+        int32_t maxDays = user.get()->passwordExpirationDays();
         userInfo.emplace("UserPrivilege", user.get()->userPrivilege());
         userInfo.emplace("UserGroups", user.get()->userGroups());
         userInfo.emplace("UserEnabled", user.get()->userEnabled());
@@ -1005,6 +1065,7 @@ UserInfoMap UserMgr::getUserInfo(std::string userName)
         userInfo.emplace("UserPasswordExpired",
                          user.get()->userPasswordExpired());
         userInfo.emplace("RemoteUser", false);
+        userInfo.emplace("PasswordExpirationDays", std::to_string(maxDays));
     }
     else
     {
@@ -1160,7 +1221,8 @@ void UserMgr::initUserObjects(void)
             usersList.emplace(user,
                               std::move(std::make_unique<phosphor::user::Users>(
                                   bus, objPath.c_str(), userGroups, userPriv,
-                                  isUserEnabled(user), *this)));
+                                  isUserEnabled(user),
+                                  getPasswordExpirationDays(user), *this)));
         }
     }
 }

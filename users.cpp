@@ -60,13 +60,14 @@ using Argument = xyz::openbmc_project::Common::InvalidArgument;
  */
 Users::Users(sdbusplus::bus::bus& bus, const char* path,
              std::vector<std::string> groups, std::string priv, bool enabled,
-             UserMgr& parent) :
+             int32_t maxDays, UserMgr& parent) :
     Interfaces(bus, path, true),
     userName(std::filesystem::path(path).filename()), manager(parent)
 {
     UsersIface::userPrivilege(priv, true);
     UsersIface::userGroups(groups, true);
     UsersIface::userEnabled(enabled, true);
+    UsersIface::passwordExpirationDays(maxDays, true);
 
     this->emit_object_added();
 }
@@ -177,6 +178,28 @@ bool Users::userLockedForFailedAttempt(bool value)
 bool Users::userPasswordExpired(void) const
 {
     return manager.userPasswordExpired(userName);
+}
+
+/** @brief set user passExpired Max Days
+ *
+ * @param[in]: value - Max days
+ **/
+int32_t Users::passwordExpirationDays(int32_t value)
+{
+    if (value == UsersIface::passwordExpirationDays())
+    {
+        return value;
+    }
+    manager.setPasswordExpirationDays(userName, value);
+    return UsersIface::passwordExpirationDays(value);
+}
+
+/** @brief get user passExpired Max Days
+ *
+ **/
+int32_t Users::passwordExpirationDays(void) const
+{
+    return UsersIface::passwordExpirationDays();
 }
 
 } // namespace user

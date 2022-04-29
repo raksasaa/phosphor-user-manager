@@ -89,7 +89,7 @@ class UserMgr : public Ifaces
      *  @param[in] enabled - State of the user enabled / disabled.
      */
     void createUser(std::string userName, std::vector<std::string> groupNames,
-                    std::string priv, bool enabled) override;
+                    std::string priv, bool enabled, int32_t maxDays) override;
 
     /** @brief rename user method.
      *  This method renames the user as requested
@@ -175,6 +175,22 @@ class UserMgr : public Ifaces
      * @return - true / false indicating user password expired
      **/
     virtual bool userPasswordExpired(const std::string& userName);
+
+    /** @brief Update user password expired max days.
+     *  This method set max days of passwordExpired
+     *
+     *  @param[in] userName - user name, for which update is requested
+     *  @param[in] maxDays - max days ,default is 99999;
+     */
+    void setPasswordExpirationDays(const std::string& userName,
+                                   int32_t maxDays);
+
+    /** @brief get max days of user password expired
+     *
+     *  @param[in] userName - name of the user
+     *  @return - max days of password expired (default is 99999)
+     */
+    int32_t getPasswordExpirationDays(const std::string& userName);
 
     /** @brief returns user info
      * Checks if user is local user, then returns map of properties of user.

@@ -57,7 +57,7 @@ class Users : public Interfaces
      */
     Users(sdbusplus::bus::bus& bus, const char* path,
           std::vector<std::string> groups, std::string priv, bool enabled,
-          UserMgr& parent);
+          int32_t maxDays, UserMgr& parent);
 
     /** @brief delete user method.
      *  This method deletes the user as requested
@@ -114,6 +114,17 @@ class Users : public Interfaces
      *
      **/
     bool userPasswordExpired(void) const;
+
+    /** @brief get user passExpired Max Days
+     *
+     **/
+    int32_t passwordExpirationDays(void) const override;
+
+    /** @brief set user passExpired Max Days
+     *
+     * @param[in]: value - Max days
+     **/
+    int32_t passwordExpirationDays(int32_t value) override;
 
   private:
     std::string userName;
