@@ -217,6 +217,9 @@ class UserMgr : public Ifaces
     /** @brief groups manager container */
     std::vector<std::string> groupsMgr = {"web", "redfish", "ipmi", "ssh"};
 
+    /**  @brief number of enabled priv-admin users */
+    size_t numberOfEnabledAdmin;
+
     /** @brief map container to hold users object */
     using UserName = std::string;
     std::unordered_map<UserName, std::unique_ptr<phosphor::user::Users>>
@@ -290,6 +293,17 @@ class UserMgr : public Ifaces
      *  @param[in] groupNames - user groups
      */
     void throwForInvalidGroups(const std::vector<std::string>& groupName);
+
+    /** @brief check number for enabled priv-admin users
+     *  method to check number of enabled priv-admin users when operating
+     *  priv-admin user, and throw if the number is less than 2.
+     *
+     *  @param[in] userName - name of the user
+     *  @param[out] priv - privielge of the user
+     *  @param[out] enabled - enabled status of the user
+     */
+    void throwForUserNoAdminExists(const std::string userName,
+                                   std::string& priv, bool& enabled);
 
     /** @brief get user enabled state
      *  method to get user enabled state.

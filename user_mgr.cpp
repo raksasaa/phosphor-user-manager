@@ -293,6 +293,26 @@ void UserMgr::throwForInvalidGroups(const std::vector<std::string>& groupNames)
     }
 }
 
+void UserMgr::throwForUserNoAdminExists(const std::string userName,
+                                        std::string& priv, bool& enabled)
+{
+    if (!userName.empty())
+    {
+        const auto& user = usersList[userName];
+        priv = user.get()->userPrivilege();
+        enabled = user.get()->userEnabled();
+        if (priv == "priv-admin" && enabled && numberOfEnabledAdmin < 2)
+        {
+            log<level::ERR>(
+                "The enabled user with priv-admin should have at least one");
+            elog<NoResource>(
+                xyz::openbmc_project::User::Common::NoResource::REASON(
+                    "The enabled user with priv-admin should have at least "
+                    "one"));
+        }
+    }
+}
+
 void UserMgr::createUser(std::string userName,
                          std::vector<std::string> groupNames, std::string priv,
                          bool enabled, int32_t maxDays)
@@ -350,6 +370,8 @@ void UserMgr::createUser(std::string userName,
         userName,
         std::move(std::make_unique<phosphor::user::Users>(
             bus, userObj.c_str(), groupNames, priv, enabled, maxDays, *this)));
+    if (priv == "priv-admin" && enabled)
+        numberOfEnabledAdmin++;
 
     log<level::INFO>("User created successfully",
                      entry("USER_NAME=%s", userName.c_str()));
@@ -361,6 +383,10 @@ void UserMgr::deleteUser(std::string userName)
     // All user management lock has to be based on /etc/shadow
     // TODO  phosphor-user-manager#10 phosphor::user::shadow::Lock lock{};
     throwForUserDoesNotExist(userName);
+    std::string priv;
+    bool enabled;
+    throwForUserNoAdminExists(userName, priv, enabled);
+
     try
     {
         executeCmd("/usr/sbin/userdel", userName.c_str(), "-r");
@@ -372,6 +398,8 @@ void UserMgr::deleteUser(std::string userName)
         elog<InternalFailure>();
     }
 
+    if (priv == "priv-admin" && enabled)
+        numberOfEnabledAdmin--;
     usersList.erase(userName);
 
     log<level::INFO>("User deleted successfully",
@@ -426,6 +454,11 @@ void UserMgr::updateGroupsAndPriv(const std::string& userName,
     // All user management lock has to be based on /etc/shadow
     // TODO  phosphor-user-manager#10 phosphor::user::shadow::Lock lock{};
     throwForUserDoesNotExist(userName);
+
+    std::string privOld;
+    bool enabled;
+    throwForUserNoAdminExists(userName, privOld, enabled);
+
     const std::vector<std::string>& oldGroupNames =
         usersList[userName].get()->userGroups();
     std::vector<std::string> groupDiff;
@@ -462,6 +495,13 @@ void UserMgr::updateGroupsAndPriv(const std::string& userName,
     {
         log<level::ERR>("Unable to modify user privilege / groups");
         elog<InternalFailure>();
+    }
+    if (enabled)
+    {
+        if (privOld != "priv-admin" && priv == "priv-admin")
+            numberOfEnabledAdmin++;
+        if (privOld == "priv-admin" && priv != "priv-admin")
+            numberOfEnabledAdmin--;
     }
 
     log<level::INFO>("User groups / privilege updated successfully",
@@ -661,6 +701,10 @@ void UserMgr::userEnable(const std::string& userName, bool enabled)
     // All user management lock has to be based on /etc/shadow
     // TODO  phosphor-user-manager#10 phosphor::user::shadow::Lock lock{};
     throwForUserDoesNotExist(userName);
+    std::string priv;
+    bool enabledOld;
+    throwForUserNoAdminExists(userName, priv, enabledOld);
+
     try
     {
         executeCmd("/usr/sbin/usermod", userName.c_str(), "-e",
@@ -670,6 +714,14 @@ void UserMgr::userEnable(const std::string& userName, bool enabled)
     {
         log<level::ERR>("Unable to modify user enabled state");
         elog<InternalFailure>();
+    }
+
+    if (priv == "priv-admin")
+    {
+        if (enabledOld && !enabled)
+            numberOfEnabledAdmin--;
+        if (!enabledOld && enabled)
+            numberOfEnabledAdmin++;
     }
 
     log<level::INFO>("User enabled/disabled state updated successfully",
@@ -1223,12 +1275,14 @@ void UserMgr::initUserObjects(void)
                                   bus, objPath.c_str(), userGroups, userPriv,
                                   isUserEnabled(user),
                                   getPasswordExpirationDays(user), *this)));
+            if (userPriv == "priv-admin" && isUserEnabled(user))
+                numberOfEnabledAdmin++;
         }
     }
 }
 
 UserMgr::UserMgr(sdbusplus::bus::bus& bus, const char* path) :
-    Ifaces(bus, path, true), bus(bus), path(path)
+    Ifaces(bus, path, true), bus(bus), path(path), numberOfEnabledAdmin(0)
 {
     UserMgrIface::allPrivileges(privMgr);
     std::sort(groupsMgr.begin(), groupsMgr.end());
