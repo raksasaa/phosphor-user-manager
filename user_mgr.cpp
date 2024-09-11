@@ -346,7 +346,7 @@ void UserMgr::createUser(std::string userName,
             executeCmd("/usr/sbin/useradd", userName.c_str(), "-G",
                        groups.c_str(), "-m", "-N", "-s",
                        (sshRequested ? "/bin/sh" : "/bin/nologin"), "-e",
-                       (enabled ? "" : "1970-01-02"));
+                       (enabled ? "" : "1970-01-01"));
         }
         else
         {
@@ -354,7 +354,7 @@ void UserMgr::createUser(std::string userName,
             executeCmd("/usr/sbin/useradd", userName.c_str(), "-G",
                        groups.c_str(), "-m", "-N", "-s",
                        (sshRequested ? "/bin/sh" : "/bin/nologin"), "-e",
-                       (enabled ? "" : "1970-01-02"), "-K", maxDaysArg.c_str());
+                       (enabled ? "" : "1970-01-01"), "-K", maxDaysArg.c_str());
         }
     }
     catch (const InternalFailure& e)
@@ -708,7 +708,7 @@ void UserMgr::userEnable(const std::string& userName, bool enabled)
     try
     {
         executeCmd("/usr/sbin/usermod", userName.c_str(), "-e",
-                   (enabled ? "" : "1970-01-02"));
+                   (enabled ? "" : "1970-01-01"));
     }
     catch (const InternalFailure& e)
     {
