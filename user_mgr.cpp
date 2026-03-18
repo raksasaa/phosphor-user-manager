@@ -30,6 +30,8 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <systemd/sd-journal.h>
+
 #include <boost/algorithm/string/split.hpp>
 #include <boost/process/child.hpp>
 #include <boost/process/io.hpp>
@@ -375,6 +377,16 @@ void UserMgr::createUser(std::string userName,
 
     log<level::INFO>("User created successfully",
                      entry("USER_NAME=%s", userName.c_str()));
+
+    // Add audit log for user creation
+    sd_journal_send(
+        "MESSAGE=Audit: User [%s] created by root", userName.c_str(),
+        "PRIORITY=%d", 5, // LOG_NOTICE
+        "REDFISH_MESSAGE_ID=OpenBMC.1.0.UserCreated",
+        "REDFISH_MESSAGE_ARGS=%s", userName.c_str(),
+        NULL
+    );
+
     return;
 }
 
@@ -404,6 +416,16 @@ void UserMgr::deleteUser(std::string userName)
 
     log<level::INFO>("User deleted successfully",
                      entry("USER_NAME=%s", userName.c_str()));
+
+    // Add audit log for user deletion
+    sd_journal_send(
+        "MESSAGE=Audit: User [%s] removed by root", userName.c_str(),
+        "PRIORITY=%d", 5, // LOG_NOTICE
+        "REDFISH_MESSAGE_ID=OpenBMC.1.0.UserRemoved",
+        "REDFISH_MESSAGE_ARGS=%s", userName.c_str(),
+        NULL
+    );
+
     return;
 }
 
@@ -506,6 +528,16 @@ void UserMgr::updateGroupsAndPriv(const std::string& userName,
 
     log<level::INFO>("User groups / privilege updated successfully",
                      entry("USER_NAME=%s", userName.c_str()));
+
+    // Add audit log for user privilege/group update
+    sd_journal_send(
+        "MESSAGE=Audit: User [%s] privilege/group updated by root", userName.c_str(),
+        "PRIORITY=%d", 5, // LOG_NOTICE
+        "REDFISH_MESSAGE_ID=OpenBMC.1.0.UserPrivilegeUpdated",
+        "REDFISH_MESSAGE_ARGS=%s", userName.c_str(),
+        NULL
+    );
+
     return;
 }
 
